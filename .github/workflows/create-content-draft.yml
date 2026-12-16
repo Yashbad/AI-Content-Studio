@@ -1,0 +1,65 @@
+
+name: Create AI Content Draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Content topic"
+        required: true
+        type: string
+      format:
+        description: "Content format"
+        required: true
+        type: choice
+        options:
+          - Instagram Reel
+          - YouTube Short
+          - YouTube Video
+
+permissions:
+  contents: read
+
+jobs:
+  create-draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate draft with Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TOPIC: ${{ inputs.topic }}
+          FORMAT: ${{ inputs.format }}
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request
+          topic = os.environ["TOPIC"]
+          fmt = os.environ["FORMAT"]
+          prompt = f"""Hindi and English audience ke liye {fmt} ka draft banao.
+          Topic: {topic}
+          Hook, script, caption, hashtags aur call to action do.
+          Sirf draft banao. Publish mat karo."""
+          data = json.dumps({
+              "contents": [{"parts": [{"text": prompt}]}]
+          }).encode()
+          req = urllib.request.Request(
+              "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+              data=data,
+              headers={
+                  "Content-Type": "application/json",
+                  "x-goog-api-key": os.environ["GEMINI_API_KEY"]
+              }
+          )
+          with urllib.request.urlopen(req) as response:
+              result = json.loads(response.read())
+          draft = result["candidates"][0]["content"]["parts"][0]["text"]
+          with open("content-draft.md", "w", encoding="utf-8") as f:
+              f.write(draft)
+          PY
+
+      - name: Save draft as downloadable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-content-draft
+          path: content-draft.md
+          retention-days: 7
+          

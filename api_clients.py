@@ -14,8 +14,8 @@ import json
 import logging
 from functools import wraps
 import re
-import google.generativeai as genai
-from google.generativeai.types import HarmCategory, HarmBlockThreshold
+from google import genai
+from google.genai import types
 from google.api_core import exceptions as google_exceptions
 
 # Safely import Google Cloud libraries for Vertex AI
@@ -176,14 +176,13 @@ class GoogleClient:
         if not self.api_key:
             logging.warning("Google API key is missing. Ensure Ollama or WaveSpeed is selected for text generation.")
         else:
-            genai.configure(api_key=self.api_key)
-            self.safety_settings = {
-                HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.BLOCK_NONE,
-                HarmCategory.HARM_CATEGORY_HATE_SPEECH: HarmBlockThreshold.BLOCK_NONE,
-                HarmCategory.HARM_CATEGORY_HARASSMENT: HarmBlockThreshold.BLOCK_NONE,
-                HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: HarmBlockThreshold.BLOCK_NONE,
-            }
-            self.text_model = genai.GenerativeModel(GEMINI_TEXT_MODEL, safety_settings=self.safety_settings)
+            self.client = genai.Client(api_key=self.api_key)
+            self.safety_settings = [
+                types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold=types.HarmBlockThreshold.BLOCK_NONE),
+                types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold=types.HarmBlockThreshold.BLOCK_NONE),
+                types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_HARASSMENT, threshold=types.HarmBlockThreshold.BLOCK_NONE),
+                types.SafetySetting(category=types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold=types.HarmBlockThreshold.BLOCK_NONE),
+            ]
 
     def _generate_text(self, prompt: str, as_json=False) -> str:
         """Dynamically routes text generation to Gemini, WaveSpeed, or Ollama."""
@@ -237,9 +236,14 @@ class GoogleClient:
                     
         else: # Gemini API
             if not hasattr(self, 'text_model'): raise RuntimeError("Gemini API key not configured properly.")
-            kwargs = {}
-            if as_json: kwargs["generation_config"] = {"response_mime_type": "application/json"}
-            response = self.text_model.generate_content(prompt, **kwargs)
+            generation_config = types.GenerateContentConfig(safety_settings=self.safety_settings)
+            if as_json:
+                generation_config.response_mime_type = "application/json"
+            response = self.client.models.generate_content(
+                model=GEMINI_TEXT_MODEL,
+                contents=prompt,
+                config=generation_config,
+            )
             return response.text
 
     @handle_api_errors
@@ -530,8 +534,11 @@ Generate the complete script now, ensuring all vocal directions match the '{cont
     @handle_api_errors
     def gemini_nanobanana_image(self, prompt: str, output_path: str):
         logging.info(f"Generating image with Gemini API (gemini-2.5-flash-image-preview): '{prompt}'")
-        model = genai.GenerativeModel(NANO_BANANA_IMAGE_MODEL, safety_settings=self.safety_settings)
-        response = model.generate_content(prompt)
+        response = self.client.models.generate_content(
+            model=NANO_BANANA_IMAGE_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(safety_settings=self.safety_settings),
+        )
         
         image_part = response.candidates[0].content.parts[0]
         if "image" not in image_part.mime_type:
